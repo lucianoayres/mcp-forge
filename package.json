@@ -30,6 +30,23 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./score": {
+      "types": "./dist/score/scorecard.d.ts",
+      "default": "./dist/score/scorecard.js"
+    },
+    "./checks": {
+      "types": "./dist/score/checks.d.ts",
+      "default": "./dist/score/checks.js"
+    },
+    "./migrate": {
+      "types": "./dist/migrate/scan.d.ts",
+      "default": "./dist/migrate/scan.js"
+    },
+    "./package.json": "./package.json",
+    "./migrate-rules": {
+      "types": "./dist/migrate/rules.d.ts",
+      "default": "./dist/migrate/rules.js"
     }
   },
   "files": [

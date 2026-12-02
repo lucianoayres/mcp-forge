@@ -404,6 +404,10 @@ export const CHECKS: Check[] = [
       if (await ctx.authEnabled()) return { status: 'pass', detail: 'OAuth-protected, with some public tools: discovery and public tools are open, the rest need a token.' };
       if (ctx.isLocal) return { status: 'skip', detail: 'Local server without auth (acceptable for development).' };
       if (ctx.options.public) return { status: 'skip', detail: 'Declared public with --public.' };
+      const tools = await ctx.tools();
+      if (tools && tools.length > 0 && tools.every((t) => t.annotations?.readOnlyHint === true)) {
+        return { status: 'pass', detail: 'Public server whose tools are all annotated read-only: authentication is not required.' };
+      }
       return {
         status: 'warn',
         detail: 'Remote server accepts unauthenticated requests. Fine only for public, read-only data.',

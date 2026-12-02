@@ -55,6 +55,20 @@ export function goodServer(): FetchLike {
   return withOrigin((req) => h.fetch(req));
 }
 
+/** Public, unauthenticated, every tool read-only (e.g. a docs server). */
+export function readOnlyPublicServer(): FetchLike {
+  const h = createMcpHandler(() => {
+    const s = new McpServer({ name: 'fixture-docs', version: '1.0.0' });
+    s.registerTool(
+      'search_docs',
+      { description: 'Search the public documentation and return matching pages.', inputSchema: z.object({ q: z.string().describe('Search terms') }).strict(), annotations: { readOnlyHint: true } },
+      async () => ({ content: [] }),
+    );
+    return s;
+  });
+  return withOrigin((req) => h.fetch(req));
+}
+
 /** PLANTED: no Origin validation (DNS-rebinding exposure). */
 export function noOriginServer(): FetchLike {
   const h = createMcpHandler(() => wellDesigned());

@@ -45,6 +45,19 @@ Until then, run `npm run build && npm link` in this repo so your local `mcp-forg
 - Server Card and MCP Registry publishing, once that extension is stable.
 - More scorecard checks: `subscriptions/listen`, `x-mcp-header`, CORS.
 
+## 6. Showcase server: Kiln Check (built locally, not deployed)
+
+`~/dev/kiln-check` (working name): an MCP server that grades MCP servers. It is built with mcp-forge, passes its 50 tests, and scores 100/100 in local workerd. A real scan of Cloudflare's public docs MCP server worked (90/100), and the SSRF attempts (`localtest.me`, `127.0.0.1.nip.io`, metadata IP) were all blocked. It has no remote repo yet.
+
+Decisions needed:
+1. **Final name.** "MCP Doctor" and "mcp-forge" are both used by similar projects. Clear candidates: **mcpkiln** (npm, .dev, .com, .io and GitHub all free on 2026-12-02) and **mcpcrucible**. Consider renaming mcp-forge itself before publishing.
+2. **Register the domain** (e.g. mcpkiln.dev, about $12–15 a year; .com about $10.50).
+3. Create the public repo for Kiln Check and deploy (`npx mcp-forge deploy`). Wrangler is already logged into the Cloudflare account on this machine.
+4. After the first deploy: a WAF rate-limiting rule on `/mcp` and a billing alert.
+5. Phase 2: OAuth with GitHub login for higher quotas, history and monitors. Public tools (`public: true`) are already supported. Pick an authorization server that advertises CIMD; the scorecard's `sec-authorization-server` check verifies it.
+
+Cost estimate (Workers Paid): $5/month base covers up to about 1M scans/month (at about 3 requests and 20 ms CPU per scan). About $14/month at 10M scans. Unbounded abuse could reach about $75–80/month, which the edge rate-limit rule prevents. First year all in: about $75–85.
+
 ## Gotchas found while building
 
 - E2E servers must be killed by **process group**. Killing `npx` leaves the `tsx → node` grandchild holding the port, which made later runs fail with 401s from stale keys. Already fixed in `test/e2e`.

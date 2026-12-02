@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { runScorecard, type Scorecard } from '../../src/score/scorecard.js';
 import { formatJson, formatMarkdown, formatText } from '../../src/score/report.js';
 import { extractMessage } from '../../src/score/probe.js';
-import { LOCAL_URL, REMOTE_URL, VALID_TOKEN, authServer, goodServer } from '../fixtures/servers.js';
+import { LOCAL_URL, REMOTE_URL, VALID_TOKEN, authServer, goodServer, readOnlyPublicServer } from '../fixtures/servers.js';
 
 const status = (card: Scorecard, id: string) => card.categories.flatMap((c) => c.checks).find((c) => c.id === id)?.status;
 
@@ -58,6 +58,18 @@ describe('scoring a server with public and protected tools', () => {
   it('still catches a mixed server that accepts any token', async () => {
     const card = await runScorecard(REMOTE_URL, { fetch: authServer({ mixed: true, acceptAnyToken: true }) });
     expect(status(card, 'sec-rejects-bad-token')).toBe('fail');
+  });
+});
+
+describe('public read-only servers', () => {
+  it('does not ask for auth when every tool is annotated read-only', async () => {
+    const card = await runScorecard(REMOTE_URL, { fetch: readOnlyPublicServer() });
+    expect(status(card, 'sec-auth-present')).toBe('pass');
+  });
+
+  it('still warns when a remote unauthenticated server has a tool that is not read-only', async () => {
+    const card = await runScorecard('https://mcp.example.com/mcp', { fetch: goodServer() });
+    expect(status(card, 'sec-auth-present')).toBe('warn');
   });
 });
 

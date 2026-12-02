@@ -6,6 +6,8 @@
 - **Public tools:** `public: true` on a tool lets anonymous modern clients discover and call it on an OAuth server. 2025-era clients must still authenticate.
 - **Scorecard:** detects servers with both public and protected tools (from their protected resource metadata) and runs the auth checks without a token. An OAuth error body is no longer mistaken for a JSON-RPC error. A 401 on a probe now counts as "needs a token", not a failure.
 - Generated servers pass non-POST requests to the SDK (405) before the auth gate.
+- Scorecard: public servers whose tools are all annotated read-only no longer get the "requires authentication" warning.
+- Package subpath exports: `mcp-forge/score`, `mcp-forge/checks`, `mcp-forge/migrate-rules` (Workers-friendly, no Node or Anthropic SDK imports).
 
 ## 0.1.0 (2026-12-02)
 
