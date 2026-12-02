@@ -283,7 +283,7 @@ export const CHECKS: Check[] = [
         const b = (again.message?.result?.tools as McpToolLike[] | undefined)?.map((t) => t.name);
         if (!a || !b) return { status: 'fail', detail: 'tools/list did not return a tool array.' };
         return JSON.stringify(a) === JSON.stringify(b)
-          ? { status: 'pass', detail: `${a.length} tools, same order on repeat.` }
+          ? { status: 'pass', detail: `${plural(a.length, 'tool')}, same order on repeat.` }
           : { status: 'warn', detail: 'tools/list order changed between calls (SHOULD be deterministic; it breaks prompt caching).' };
       }),
   },
@@ -488,7 +488,7 @@ export const CHECKS: Check[] = [
       const summary = [...byRule].map(([id, where]) => (where.size ? `${id} (${[...where].join('; ')})` : id)).join(', ');
       if (errors.length) return { status: 'fail', detail: `${errors.length} errors, ${findings.length - errors.length} warnings. ${summary}` };
       if (findings.length) return { status: 'warn', detail: `${findings.length} warnings. ${summary}` };
-      return { status: 'pass', detail: `${tools.length} tools, all well described and annotated.` };
+      return { status: 'pass', detail: `${plural(tools.length, 'tool')}, all well described and annotated.` };
     },
   },
 ];
@@ -536,4 +536,8 @@ async function fetchAsMetadata(ctx: CheckContext, issuer: string): Promise<Recor
 
 function stripSlash(s: string): string {
   return s.replace(/#.*$/, '').replace(/\/$/, '');
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
 }

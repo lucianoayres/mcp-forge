@@ -36,6 +36,8 @@ export interface GenerateReport {
   removed: string[];
   /** Files merged additively (package.json). */
   merged: string[];
+  /** Managed files already up to date. */
+  unchanged: string[];
 }
 
 export function renderProject(design: Design): GeneratedFile[] {
@@ -56,7 +58,7 @@ export function renderProject(design: Design): GeneratedFile[] {
 export async function generate(dir: string, design: Design, opts: GenerateOptions = {}): Promise<GenerateReport> {
   const files = renderProject(design);
   const previous = await readLock(dir);
-  const report: GenerateReport = { written: [], kept: [], conflicts: [], removed: [], merged: [] };
+  const report: GenerateReport = { written: [], kept: [], conflicts: [], removed: [], merged: [], unchanged: [] };
   const lockFiles: Record<string, string> = {};
 
   for (const file of files) {
@@ -86,10 +88,15 @@ export async function generate(dir: string, design: Design, opts: GenerateOption
       continue;
     }
 
-    if (exists && !opts.force) {
+    if (exists) {
       const current = await readFile(abs, 'utf8');
+      if (current === file.content) {
+        lockFiles[file.path] = sha(current);
+        report.unchanged.push(file.path);
+        continue;
+      }
       const recorded = previous?.files[file.path];
-      if (sha(current) !== recorded && current !== file.content) {
+      if (!opts.force && sha(current) !== recorded) {
         report.conflicts.push(file.path);
         if (recorded) lockFiles[file.path] = recorded;
         continue;
