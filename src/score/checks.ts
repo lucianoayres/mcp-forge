@@ -81,6 +81,27 @@ export class CheckContext {
   async authRequired(): Promise<boolean> {
     return (await this.anonymousToolsList()).status === 401;
   }
+
+  /** A request carrying a token the server cannot possibly have issued. */
+  badTokenResponse(): Promise<ProbeResponse> {
+    return this.memo('bad-token', () => this.probe.rpc('tools/list', {}, { anonymous: true, headers: { authorization: 'Bearer mcp-forge-invalid-token' } }));
+  }
+
+  /**
+   * Whether the server uses OAuth at all: either everything needs a token, or some
+   * tools are public but the server publishes protected resource metadata (mixed).
+   */
+  async authEnabled(): Promise<boolean> {
+    if (await this.authRequired()) return true;
+    return (await protectedResourceMetadata(this)).doc !== undefined;
+  }
+
+  /** The 401 challenge to inspect: from an anonymous request, or (mixed servers) from a bad token. */
+  async challenge(): Promise<string> {
+    const anon = await this.anonymousToolsList();
+    const r = anon.status === 401 ? anon : await this.badTokenResponse();
+    return r.status === 401 ? (r.headers.get('www-authenticate') ?? '') : '';
+  }
 }
 
 const NOT_MODERN: CheckResult = {
@@ -205,8 +226,12 @@ export const CHECKS: Check[] = [
         let nameDetail = 'no tools to test Mcp-Name with';
         if (tools[0]) {
           const n = await ctx.probe.rpc('tools/call', { name: tools[0].name, arguments: {} }, { mcpName: `${tools[0].name}-mismatch` });
-          nameOk = n.status === 400 && errCode(n) === ERROR.headerMismatch;
-          nameDetail = `Mcp-Name mismatch → ${describe(n)}`;
+          if (n.status === 401) {
+            nameDetail = 'Mcp-Name not tested (tool calls need a token; pass --token)';
+          } else {
+            nameOk = n.status === 400 && errCode(n) === ERROR.headerMismatch;
+            nameDetail = `Mcp-Name mismatch → ${describe(n)}`;
+          }
         }
         const methodOk = method.status === 400 && errCode(method) === ERROR.headerMismatch;
         if (methodOk && nameOk) return { status: 'pass', detail: `Mcp-Method mismatch → 400 / -32020; ${nameDetail}.` };
@@ -253,6 +278,7 @@ export const CHECKS: Check[] = [
     run: (ctx) =>
       requireModern(ctx, async () => {
         const r = await ctx.probe.rpc('forge/does-not-exist');
+        if (r.status === 401) return { status: 'skip', detail: 'Needs a token for non-public methods (pass --token).' };
         return errCode(r) === ERROR.methodNotFound
           ? { status: 'pass', detail: `Unknown method → ${describe(r)}.` }
           : { status: 'fail', detail: `Expected -32601, got ${describe(r)}.` };
@@ -266,6 +292,7 @@ export const CHECKS: Check[] = [
     async run(ctx) {
       if (await ctx.blockedByAuth()) return NEEDS_TOKEN;
       const r = await ctx.probe.raw('GET', { headers: { accept: 'text/event-stream' } });
+      if (r.status === 401) return { status: 'skip', detail: 'GET needs a token here (pass --token to check it).' };
       return r.status === 405
         ? { status: 'pass', detail: 'GET → 405 (the GET stream was removed in 2026-07-28).' }
         : { status: 'warn', detail: `GET → HTTP ${r.status}; the 2026-07-28 endpoint is POST-only.`, migratable: true };
@@ -374,6 +401,7 @@ export const CHECKS: Check[] = [
     weight: 2,
     async run(ctx) {
       if (await ctx.authRequired()) return { status: 'pass', detail: 'Unauthenticated requests get 401.' };
+      if (await ctx.authEnabled()) return { status: 'pass', detail: 'OAuth-protected, with some public tools: discovery and public tools are open, the rest need a token.' };
       if (ctx.isLocal) return { status: 'skip', detail: 'Local server without auth (acceptable for development).' };
       if (ctx.options.public) return { status: 'skip', detail: 'Declared public with --public.' };
       return {
@@ -389,8 +417,8 @@ export const CHECKS: Check[] = [
     title: '401 challenge points to protected resource metadata',
     weight: 2,
     async run(ctx) {
-      if (!(await ctx.authRequired())) return { status: 'skip', detail: 'No authentication required.' };
-      const h = (await ctx.anonymousToolsList()).headers.get('www-authenticate') ?? '';
+      if (!(await ctx.authEnabled())) return { status: 'skip', detail: 'No authentication required.' };
+      const h = await ctx.challenge();
       return /^Bearer\b/i.test(h) && /resource_metadata="?https?:\/\//i.test(h)
         ? { status: 'pass', detail: `WWW-Authenticate: ${h.slice(0, 160)}` }
         : {
@@ -406,7 +434,7 @@ export const CHECKS: Check[] = [
     title: 'Publishes RFC 9728 protected resource metadata',
     weight: 2,
     async run(ctx) {
-      if (!(await ctx.authRequired())) return { status: 'skip', detail: 'No authentication required.' };
+      if (!(await ctx.authEnabled())) return { status: 'skip', detail: 'No authentication required.' };
       const prm = await protectedResourceMetadata(ctx);
       if (!prm.doc) return { status: 'fail', detail: prm.error ?? 'No protected resource metadata found.', fix: 'Serve /.well-known/oauth-protected-resource for this endpoint.' };
       const problems: string[] = [];
@@ -424,7 +452,7 @@ export const CHECKS: Check[] = [
     title: 'Authorization server supports PKCE S256, CIMD and iss',
     weight: 2,
     async run(ctx) {
-      if (!(await ctx.authRequired())) return { status: 'skip', detail: 'No authentication required.' };
+      if (!(await ctx.authEnabled())) return { status: 'skip', detail: 'No authentication required.' };
       const prm = await protectedResourceMetadata(ctx);
       const issuer = (prm.doc?.authorization_servers as string[] | undefined)?.[0];
       if (!issuer) return { status: 'skip', detail: 'No authorization server to inspect.' };
@@ -446,8 +474,8 @@ export const CHECKS: Check[] = [
     title: 'Rejects invalid bearer tokens',
     weight: 3,
     async run(ctx) {
-      if (!(await ctx.authRequired())) return { status: 'skip', detail: 'No authentication required.' };
-      const r = await ctx.probe.rpc('tools/list', {}, { anonymous: true, headers: { authorization: 'Bearer mcp-forge-invalid-token' } });
+      if (!(await ctx.authEnabled())) return { status: 'skip', detail: 'No authentication required.' };
+      const r = await ctx.badTokenResponse();
       return r.status === 401
         ? { status: 'pass', detail: 'Garbage token → 401.' }
         : { status: 'fail', detail: `Garbage token → HTTP ${r.status}. The server accepts tokens it cannot verify.`, fix: 'Verify signature, issuer, audience (RFC 8707 resource) and expiry on every request.' };
@@ -495,7 +523,8 @@ export const CHECKS: Check[] = [
 
 async function protectedResourceMetadata(ctx: CheckContext): Promise<{ doc?: Record<string, unknown>; url?: string; error?: string }> {
   return ctx.memo('prm', async () => {
-    const challenge = (await ctx.anonymousToolsList()).headers.get('www-authenticate') ?? '';
+    const anon = await ctx.anonymousToolsList();
+    const challenge = anon.status === 401 ? (anon.headers.get('www-authenticate') ?? '') : '';
     const fromHeader = /resource_metadata="?([^",\s]+)"?/i.exec(challenge)?.[1];
     const u = ctx.probe.url;
     const candidates = [

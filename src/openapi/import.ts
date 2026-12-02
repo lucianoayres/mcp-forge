@@ -54,6 +54,7 @@ export function designFromOpenApi(doc: Json, opts: { target?: string } = {}): Im
         annotations: annotationsFor(method),
         scopes: [],
         confirm: method === 'delete',
+        public: false,
       });
     }
   }

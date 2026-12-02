@@ -38,7 +38,24 @@ export function lintDesign(design: Design): Finding[] {
         fix: 'Set confirm: true so the server asks for confirmation through an MRTR elicitation first.',
       });
     }
-    if (design.stack.auth === 'oauth' && t.scopes.length === 0) {
+    if (t.public && design.stack.auth === 'none') {
+      findings.push({
+        id: 'design-public-without-auth',
+        severity: 'info',
+        where: `tools[${i}] ${t.name}`,
+        message: `"${t.name}" is marked public, but the whole server is already unauthenticated (stack.auth: none).`,
+      });
+    }
+    if (t.public && destructive) {
+      findings.push({
+        id: 'design-public-destructive',
+        severity: 'error',
+        where: `tools[${i}] ${t.name}`,
+        message: `"${t.name}" is destructive and public: anyone on the internet could call it.`,
+        fix: 'Remove public: true and give it a scope.',
+      });
+    }
+    if (design.stack.auth === 'oauth' && t.scopes.length === 0 && !t.public) {
       findings.push({
         id: 'design-tool-without-scope',
         severity: 'warning',

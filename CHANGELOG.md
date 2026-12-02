@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Security fix (generated OAuth servers):** per-tool scope checks now read the tool name from the request body instead of the `Mcp-Name` header. Previously, a 2025-era request (which carries no routing headers the SDK validates) could call a tool its token lacked the scope for. Regenerate OAuth servers with `mcp-forge generate`. Covered by e2e tests, including a mutation check.
+- **Public tools:** `public: true` on a tool lets anonymous modern clients discover and call it on an OAuth server. 2025-era clients must still authenticate.
+- **Scorecard:** detects servers with both public and protected tools (from their protected resource metadata) and runs the auth checks without a token. An OAuth error body is no longer mistaken for a JSON-RPC error. A 401 on a probe now counts as "needs a token", not a failure.
+- Generated servers pass non-POST requests to the SDK (405) before the auth gate.
+
 ## 0.1.0 (2026-12-02)
 
 First release, targeting MCP spec 2026-07-28.

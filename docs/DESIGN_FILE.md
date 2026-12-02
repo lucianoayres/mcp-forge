@@ -40,6 +40,11 @@ tools:
     annotations: { readOnlyHint: true }
     scopes: [forecast:read]            # enforced per call (403 insufficient_scope)
 
+  - name: service_status
+    description: Check whether the forecast service is up. No login needed.
+    annotations: { readOnlyHint: true }
+    public: true                       # with auth: oauth, callable without a token
+
   - name: delete_alert
     description: Delete one of the user's alert subscriptions. This cannot be undone.
     input: { type: object, properties: { alert_id: { type: string, description: Alert id } }, required: [alert_id] }
@@ -56,5 +61,6 @@ evals:                                 # used by `mcp-forge eval`
 
 Validation:
 - `mcp-forge validate` runs the schema and the tool-design linter.
-- The schema rejects unknown keys, duplicate tool names, and tool scopes that `auth.scopes` doesn't declare.
+- The schema rejects unknown keys, duplicate tool names, tool scopes that `auth.scopes` doesn't declare, and tools that are both `public` and scoped.
+- `public: true` (OAuth servers only) lets modern clients call `server/discover`, `tools/list` and that tool without a token. A token that *is* sent must still be valid. Destructive tools can't be public (the linter reports an error).
 - The linter warns about generic names, short descriptions, undocumented parameters, missing annotations, destructive tools without `confirm`, OAuth tools without scopes, near-duplicate names, and evals that reference unknown tools.

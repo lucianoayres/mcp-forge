@@ -108,6 +108,19 @@ describe('generate', () => {
     expect(report.merged).toContain('package.json');
   });
 
+  it('reads the tool name from the body, not headers, and lists public tools', async () => {
+    const withAuth = DESIGN.replace('auth: none', 'auth: oauth').replace(
+      'tools:',
+      'auth: { issuer: "https://auth.example.com", scopes: [weather:read] }\ntools:\n  - name: status\n    description: Check whether the weather service is up right now.\n    annotations: { readOnlyHint: true }\n    public: true',
+    );
+    await generate(dir, load(withAuth));
+    const http = await read('src/http.ts');
+    expect(http).toContain('const target = (await rpcTarget(request)) ?? {};');
+    expect(http).toContain("TOOL_SCOPES[target.name ?? '']");
+    expect(http).not.toContain("request.headers.get('mcp-name')");
+    expect(await read('src/server.ts')).toContain('export const PUBLIC_TOOLS = new Set<string>(["status"]);');
+  });
+
   it('removes managed files that the design no longer needs', async () => {
     const withAuth = DESIGN.replace('auth: none', 'auth: oauth').replace('tools:', 'auth: { issuer: "https://auth.example.com", scopes: [weather:read] }\ntools:');
     await generate(dir, load(withAuth));

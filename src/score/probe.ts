@@ -167,7 +167,14 @@ export function extractMessage(contentType: string | null, text: string, id?: nu
   } else {
     candidates.push(tryJson(text));
   }
-  const messages = candidates.filter((c): c is JsonRpcMessage => typeof c === 'object' && c !== null && ('result' in c || 'error' in c));
+  // Only real JSON-RPC messages: an OAuth error body like {"error":"invalid_token"} is not one.
+  const messages = candidates.filter((c): c is JsonRpcMessage => {
+    if (typeof c !== 'object' || c === null) return false;
+    const m = c as Record<string, unknown>;
+    if ('result' in m) return typeof m.result === 'object' && m.result !== null;
+    const e = m.error as Record<string, unknown> | undefined;
+    return typeof e === 'object' && e !== null && typeof e.code === 'number' && typeof e.message === 'string';
+  });
   return messages.find((m) => id === undefined || m.id === id || m.id === null) ?? messages[0];
 }
 

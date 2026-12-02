@@ -113,6 +113,8 @@ export function leakyServer(): FetchLike {
 }
 
 interface AuthServerOptions {
+  /** Discovery and tools/list work without a token; tool calls need one (public + protected tools). */
+  mixed?: boolean;
   /** PLANTED: accept any bearer token without verifying it. */
   acceptAnyToken?: boolean;
   /** PLANTED: 401 challenge without resource_metadata, and no metadata document. */
@@ -155,6 +157,10 @@ export function authServer(opts: AuthServerOptions = {}): FetchLike {
       });
     }
     if (url.origin !== 'https://mcp.example.com' || url.pathname !== '/mcp') return new Response('not found', { status: 404 });
+    if (opts.mixed && !req.headers.get('authorization')) {
+      const body = (await req.clone().json().catch(() => ({}))) as { method?: string };
+      if (body.method !== 'tools/call') return h.fetch(req);
+    }
     if (opts.noMetadata && !req.headers.get('authorization')) {
       return new Response('unauthorized', { status: 401, headers: { 'www-authenticate': 'Bearer' } });
     }

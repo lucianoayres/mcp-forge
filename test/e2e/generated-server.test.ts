@@ -185,6 +185,10 @@ server: { name: e2e-oauth, version: 0.1.0, description: Alert management for e2e
 stack: { language: typescript, target: node, auth: oauth }
 auth: { issuer: "${issuer}", scopes: [alerts:read, alerts:write] }
 tools:
+  - name: get_status
+    description: Check whether the alert service is up. Anyone can call this, no login needed.
+    annotations: { readOnlyHint: true }
+    public: true
   - name: list_alerts
     description: List the weather alerts the current user is subscribed to.
     annotations: { readOnlyHint: true }
@@ -206,10 +210,14 @@ tools:
     expect(test.code, test.stdout + test.stderr).toBe(0);
   });
 
-  it('gives a partial score without a token and 100 with one', async () => {
+  it('scores 100 anonymously (public tools + protected tools) and with a token', async () => {
     const anon = await runScorecard(endpoint);
-    expect(anon.partial).toBe(true);
-    expect(anon.categories.find((c) => c.id === 'security')!.score).toBe(100);
+    expect(anon.partial).toBe(false);
+    const anonFailing = anon.categories.flatMap((c) => c.checks).filter((c) => c.status === 'fail' || c.status === 'warn');
+    expect(anonFailing).toEqual([]);
+    const security = anon.categories.find((c) => c.id === 'security')!.checks;
+    expect(security.find((c) => c.id === 'sec-rejects-bad-token')!.status).toBe('pass');
+    expect(security.find((c) => c.id === 'sec-protected-resource-metadata')!.status).toBe('pass');
 
     const card = await runScorecard(endpoint, { headers: { authorization: `Bearer ${await sign(['alerts:read', 'alerts:write'])}` } });
     const notPassing = card.categories.flatMap((c) => c.checks).filter((c) => c.status === 'fail' || c.status === 'warn');
@@ -228,6 +236,44 @@ tools:
     expect(r.status).toBe(403);
     expect(r.headers.get('www-authenticate')).toMatch(/insufficient_scope/);
     expect(r.headers.get('www-authenticate')).toMatch(/alerts:write/);
+  });
+
+  it('serves public tools without a token, and challenges protected ones', async () => {
+    const anon = new McpProbe(endpoint);
+    const listed = await anon.rpc('tools/list');
+    expect(listed.status).toBe(200);
+    const pub = await anon.rpc('tools/call', { name: 'get_status', arguments: {} });
+    expect(pub.status).toBe(200);
+    expect(JSON.stringify(pub.message?.result?.content)).toMatch(/get_status is not implemented yet/);
+    const prot = await anon.rpc('tools/call', { name: 'list_alerts', arguments: {} });
+    expect(prot.status).toBe(401);
+    expect(prot.headers.get('www-authenticate')).toMatch(/resource_metadata=/);
+  });
+
+  it('cannot be tricked by a spoofed Mcp-Name header into running a protected tool anonymously', async () => {
+    const anon = new McpProbe(endpoint);
+    const spoofed = await anon.rpc('tools/call', { name: 'delete_alert', arguments: { alert_id: 'a1' } }, { mcpName: 'get_status' });
+    expect([400, 401]).toContain(spoofed.status);
+    // 2025-era request (no envelope, no routing headers) with a spoofed header
+    const legacy = await anon.raw('POST', {
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-method': 'tools/call', 'mcp-name': 'get_status' },
+      body: { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'delete_alert', arguments: { alert_id: 'a1' } } },
+    });
+    expect(legacy.status).toBe(401);
+  });
+
+  it('enforces scopes for 2025-era requests too (no routing headers to trust)', async () => {
+    const probe = new McpProbe(endpoint, { headers: { authorization: `Bearer ${await sign(['alerts:read'])}` } });
+    const legacy = await probe.raw('POST', {
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: { jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'delete_alert', arguments: { alert_id: 'a1' } } },
+    });
+    expect(legacy.status).toBe(403);
+    const spoofed = await probe.raw('POST', {
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-method': 'tools/call', 'mcp-name': 'list_alerts' },
+      body: { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'delete_alert', arguments: { alert_id: 'a1' } } },
+    });
+    expect(spoofed.status).toBe(403);
   });
 
   it('asks for confirmation through MRTR before a destructive call', async () => {

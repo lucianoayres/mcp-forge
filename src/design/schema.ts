@@ -31,6 +31,8 @@ const tool = z
     scopes: z.array(z.string()).default([]),
     /** Ask the user to confirm (MRTR form elicitation) before running. */
     confirm: z.boolean().default(false),
+    /** With stack.auth oauth: callable without a token (anonymous). */
+    public: z.boolean().default(false),
   })
   .strict();
 
@@ -94,6 +96,9 @@ export const designSchema = z
         ctx.addIssue({ code: 'custom', path: ['tools', i, 'name'], message: `duplicate tool name "${t.name}"` });
       }
       seen.add(t.name);
+      if (t.public && t.scopes.length) {
+        ctx.addIssue({ code: 'custom', path: ['tools', i, 'public'], message: `"${t.name}" cannot be public and require scopes at the same time` });
+      }
       const declared = new Set(d.auth?.scopes ?? []);
       for (const s of t.scopes) {
         if (!declared.has(s)) {

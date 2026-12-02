@@ -138,4 +138,16 @@ describe('lintDesign', () => {
     const ids = lintDesign(load(text)).map((f) => f.id);
     expect(ids).toContain('design-eval-unknown-tool');
   });
+
+  it('rejects public tools that also require scopes, and errors on public destructive tools', () => {
+    const oauth = minimal
+      .replace('auth: none', 'auth: oauth')
+      .replace('tools:', 'auth:\n  issuer: https://auth.example.com\n  scopes: [weather:read]\ntools:');
+    const both = parseDesign(oauth.replace('annotations: { readOnlyHint: true }', 'annotations: { readOnlyHint: true }\n    public: true\n    scopes: [weather:read]'));
+    expect(both.ok).toBe(false);
+    const destructive = load(oauth.replace('annotations: { readOnlyHint: true }', 'annotations: { destructiveHint: true }\n    confirm: true\n    public: true'));
+    const ids = lintDesign(destructive).map((f) => f.id);
+    expect(ids).toContain('design-public-destructive');
+    expect(ids).not.toContain('design-tool-without-scope');
+  });
 });

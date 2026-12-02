@@ -44,6 +44,23 @@ describe('scoring an OAuth server without a token', () => {
   });
 });
 
+describe('scoring a server with public and protected tools', () => {
+  it('detects OAuth from its metadata and runs the auth checks without a token', async () => {
+    const card = await runScorecard(REMOTE_URL, { fetch: authServer({ mixed: true, modernAs: true }) });
+    expect(card.partial).toBe(false);
+    expect(status(card, 'sec-auth-present')).toBe('pass');
+    expect(status(card, 'sec-auth-challenge')).toBe('pass');
+    expect(status(card, 'sec-protected-resource-metadata')).toBe('pass');
+    expect(status(card, 'sec-rejects-bad-token')).toBe('pass');
+    expect(card.score).toBe(100);
+  });
+
+  it('still catches a mixed server that accepts any token', async () => {
+    const card = await runScorecard(REMOTE_URL, { fetch: authServer({ mixed: true, acceptAnyToken: true }) });
+    expect(status(card, 'sec-rejects-bad-token')).toBe('fail');
+  });
+});
+
 describe('scorecard plumbing', () => {
   it('reports an unreachable server instead of throwing', async () => {
     const card = await runScorecard(LOCAL_URL, {
@@ -66,6 +83,10 @@ describe('scorecard plumbing', () => {
     expect(formatText(card, { verbose: true })).toMatch(/mcp-forge score: 100\/100/);
     expect(formatMarkdown(card)).toMatch(/\| Security \| 100 \|/);
     expect(JSON.parse(formatJson(card)).score).toBe(100);
+  });
+
+  it('does not mistake an OAuth error body for a JSON-RPC error', () => {
+    expect(extractMessage('application/json', '{"error":"invalid_token","error_description":"bad"}')).toBeUndefined();
   });
 
   it('extracts the matching message from an SSE body', () => {

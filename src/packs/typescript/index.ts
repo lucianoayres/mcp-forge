@@ -130,6 +130,9 @@ export const SERVER_INFO = ${JSON.stringify({ name: d.server.name, version: d.se
 /** OAuth scopes each tool requires (enforced in http.ts before the call reaches the server). */
 export const TOOL_SCOPES: Record<string, string[]> = ${JSON.stringify(Object.fromEntries(d.tools.map((t) => [t.name, t.scopes])))};
 
+/** Tools anyone may call without a token (only meaningful when the server uses OAuth). */
+export const PUBLIC_TOOLS = new Set<string>(${JSON.stringify(d.tools.filter((t) => t.public).map((t) => t.name))});
+
 /** Builds a fresh server instance. Called once per request: the server keeps no state between requests. */
 export function createServer(env: Env): McpServer {
   const server = new McpServer(SERVER_INFO, {
@@ -209,12 +212,13 @@ function httpTs(d: Design): string {
   OAuthError,
   OAuthErrorCode,
   bearerAuthChallengeResponse,
+  readRequestBody,
   requireBearerAuth,
   type AuthInfo,
   type OAuthTokenVerifier,` : ''}
 } from '@modelcontextprotocol/server';
 import type { Env } from './context.js';
-import { createServer${oauth ? ', TOOL_SCOPES' : ''} } from './server.js';
+import { createServer${oauth ? ', PUBLIC_TOOLS, TOOL_SCOPES' : ''} } from './server.js';
 ${oauth ? "import { createJwtVerifier } from './auth.js';\n" : ''}
 export const MCP_PATH = '/mcp';
 ${oauth ? `export const AUTH = ${JSON.stringify({ issuer: d.auth!.issuer, audience: d.auth!.audience ?? null, jwksUri: d.auth!.jwksUri ?? null, scopes: d.auth!.scopes })};
@@ -262,6 +266,19 @@ ${oauth ? `
       if (rejected) return rejected;
 ${oauth ? `
       const resourceMetadataUrl = new URL(\`/.well-known/oauth-protected-resource\${MCP_PATH}\`, endpoint).href;
+      // Read the JSON-RPC method and tool name from the body itself: routing headers are only
+      // checked against the body for 2026-07-28 requests, and 2025-era requests carry none.
+      // Only POST carries JSON-RPC. Anything else gets the SDK's answer (405) and touches no data.
+      if (request.method !== 'POST') return mcp.fetch(request);
+
+      // Unparseable bodies get no anonymous access; the auth gate and the SDK reject them.
+      const target = (await rpcTarget(request)) ?? {};
+
+      // Public tools (and discovery) need no token, but a token that IS sent must be valid.
+      if (!request.headers.get('authorization') && isAnonymousAllowed(target)) {
+        return mcp.fetch(request);
+      }
+
       const gate = requireBearerAuth({
         verifier,
         expectedResource: new URL(AUTH.audience ?? endpoint.href),
@@ -270,9 +287,9 @@ ${oauth ? `
       const auth: AuthInfo | Response = await gate(request);
       if (auth instanceof Response) return auth;
 
-      // Per-tool scopes. The SDK guarantees the Mcp-Name header matches the body.
-      if (request.headers.get('mcp-method') === 'tools/call') {
-        const required = TOOL_SCOPES[request.headers.get('mcp-name') ?? ''] ?? [];
+      // Per-tool scopes, from the body (never from headers alone).
+      if (target.method === 'tools/call') {
+        const required = TOOL_SCOPES[target.name ?? ''] ?? [];
         const missing = required.filter((s) => !auth.scopes.includes(s));
         if (missing.length) {
           return bearerAuthChallengeResponse(new OAuthError(OAuthErrorCode.InsufficientScope, \`Missing scope: \${missing.join(' ')}\`), {
@@ -288,7 +305,33 @@ ${oauth ? `
   };
 }
 
-function allowedHosts(env: Env, endpoint: URL): string[] {
+${oauth ? `type RpcTarget = { method?: string; name?: string };
+
+/** The method and tool name the SDK will actually execute, read from a clone of the body. */
+async function rpcTarget(request: Request): Promise<RpcTarget | undefined> {
+  if (request.method !== 'POST') return {};
+  const body = await readRequestBody(request.clone());
+  if (body.tooLarge) return undefined;
+  try {
+    const message = JSON.parse(body.text) as unknown;
+    if (Array.isArray(message) || typeof message !== 'object' || message === null) return undefined;
+    const { method, params } = message as { method?: unknown; params?: { name?: unknown } };
+    return { method: typeof method === 'string' ? method : undefined, name: typeof params?.name === 'string' ? params.name : undefined };
+  } catch {
+    return undefined;
+  }
+}
+
+// Anonymous access is for modern (2026-07-28) clients only; 2025-era clients must authenticate.
+const ANONYMOUS_METHODS = new Set(['server/discover', 'tools/list']);
+
+function isAnonymousAllowed(target: RpcTarget): boolean {
+  if (PUBLIC_TOOLS.size === 0) return false;
+  if (target.method === 'tools/call') return PUBLIC_TOOLS.has(target.name ?? '');
+  return ANONYMOUS_METHODS.has(target.method ?? '');
+}
+
+` : ''}function allowedHosts(env: Env, endpoint: URL): string[] {
   const extra = (env.ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((s) => s.trim())
