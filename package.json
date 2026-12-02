@@ -1,0 +1,61 @@
+{
+  "name": "mcp-forge",
+  "version": "0.1.0",
+  "description": "Design, build, test, secure, deploy and keep up to date production-grade MCP servers (spec 2026-07-28). CLI + Claude Code plugin.",
+  "license": "Apache-2.0",
+  "author": "Luciano Ayres",
+  "homepage": "https://github.com/lucianoayres/mcp-forge#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lucianoayres/mcp-forge.git"
+  },
+  "bugs": "https://github.com/lucianoayres/mcp-forge/issues",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "claude-code",
+    "scorecard",
+    "conformance",
+    "generator"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "mcp-forge": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "templates",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/postbuild.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --project unit",
+    "test:e2e": "vitest run --project e2e",
+    "test:all": "vitest run",
+    "lint:plugin": "claude plugin validate ./plugin --strict --profile directory && claude plugin validate . --strict",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

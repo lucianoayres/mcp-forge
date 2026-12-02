@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { runScorecard, type Scorecard } from '../../src/score/scorecard.js';
+import { formatJson, formatMarkdown, formatText } from '../../src/score/report.js';
+import { extractMessage } from '../../src/score/probe.js';
+import { LOCAL_URL, REMOTE_URL, VALID_TOKEN, authServer, goodServer } from '../fixtures/servers.js';
+
+const status = (card: Scorecard, id: string) => card.categories.flatMap((c) => c.checks).find((c) => c.id === id)?.status;
+
+describe('scorecard on the reference server', () => {
+  it('passes every applicable check and scores 100', async () => {
+    const card = await runScorecard(LOCAL_URL, { fetch: goodServer() });
+    const failing = card.categories.flatMap((c) => c.checks).filter((c) => c.status === 'fail' || c.status === 'warn');
+    expect(failing).toEqual([]);
+    expect(card.score).toBe(100);
+    expect(card.migratable).toBe(0);
+  });
+
+  it('scores a correctly protected remote server highly when given a token', async () => {
+    const card = await runScorecard(REMOTE_URL, { fetch: authServer({ modernAs: true }), headers: { authorization: `Bearer ${VALID_TOKEN}` } });
+    expect(status(card, 'sec-auth-present')).toBe('pass');
+    expect(status(card, 'sec-auth-challenge')).toBe('pass');
+    expect(status(card, 'sec-protected-resource-metadata')).toBe('pass');
+    expect(status(card, 'sec-authorization-server')).toBe('pass');
+    expect(status(card, 'sec-rejects-bad-token')).toBe('pass');
+    expect(status(card, 'sec-https')).toBe('pass');
+    expect(card.score).toBe(100);
+  });
+
+  it('warns when the authorization server lacks CIMD and iss support', async () => {
+    const card = await runScorecard(REMOTE_URL, { fetch: authServer(), headers: { authorization: `Bearer ${VALID_TOKEN}` } });
+    expect(status(card, 'sec-authorization-server')).toBe('warn');
+  });
+});
+
+describe('scorecard plumbing', () => {
+  it('reports an unreachable server instead of throwing', async () => {
+    const card = await runScorecard(LOCAL_URL, {
+      fetch: async () => {
+        throw new Error('ECONNREFUSED');
+      },
+    });
+    expect(card.unreachable).toMatch(/ECONNREFUSED/);
+    expect(card.score).toBe(0);
+    expect(formatText(card)).toMatch(/Could not reach/);
+  });
+
+  it('can run a subset of checks', async () => {
+    const card = await runScorecard(LOCAL_URL, { fetch: goodServer(), only: ['spec-current'] });
+    expect(card.categories.flatMap((c) => c.checks).map((c) => c.id)).toEqual(['spec-current']);
+  });
+
+  it('renders text, markdown and JSON', async () => {
+    const card = await runScorecard(LOCAL_URL, { fetch: goodServer() });
+    expect(formatText(card, { verbose: true })).toMatch(/mcp-forge score: 100\/100/);
+    expect(formatMarkdown(card)).toMatch(/\| Security \| 100 \|/);
+    expect(JSON.parse(formatJson(card)).score).toBe(100);
+  });
+
+  it('extracts the matching message from an SSE body', () => {
+    const sse = 'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}\n\nevent: message\ndata: {"jsonrpc":"2.0","id":7,"result":{"ok":true}}\n\n';
+    expect(extractMessage('text/event-stream', sse, 7)?.result).toEqual({ ok: true });
+  });
+});
