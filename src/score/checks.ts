@@ -72,6 +72,11 @@ export class CheckContext {
     return Array.isArray(tools) ? (tools as McpToolLike[]) : undefined;
   }
 
+  /** True when our own (possibly authenticated) requests are refused with 401. */
+  async blockedByAuth(): Promise<boolean> {
+    return (await this.discover()).status === 401;
+  }
+
   /** True when the server refuses unauthenticated requests with 401. */
   async authRequired(): Promise<boolean> {
     return (await this.anonymousToolsList()).status === 401;
@@ -85,7 +90,13 @@ const NOT_MODERN: CheckResult = {
   migratable: true,
 };
 
+const NEEDS_TOKEN: CheckResult = {
+  status: 'skip',
+  detail: 'The server requires authentication. Pass --token (or --header) to run protocol checks.',
+};
+
 async function requireModern(ctx: CheckContext, fn: () => Promise<CheckResult>): Promise<CheckResult> {
+  if (await ctx.blockedByAuth()) return NEEDS_TOKEN;
   return (await ctx.modern()) ? fn() : NOT_MODERN;
 }
 
@@ -106,6 +117,7 @@ export const CHECKS: Check[] = [
     title: 'Answers server/discover',
     weight: 2,
     async run(ctx) {
+      if (await ctx.blockedByAuth()) return NEEDS_TOKEN;
       const r = await ctx.discover();
       if (r.status === 200 && r.message?.result) {
         return { status: 'pass', detail: `supportedVersions: ${JSON.stringify(r.message.result.supportedVersions ?? [])}` };
@@ -124,6 +136,7 @@ export const CHECKS: Check[] = [
     title: `Supports the current revision (${CURRENT_SPEC})`,
     weight: 3,
     async run(ctx) {
+      if (await ctx.blockedByAuth()) return NEEDS_TOKEN;
       if (await ctx.modern()) return { status: 'pass', detail: `Speaks ${CURRENT_SPEC}.` };
       const legacy = await ctx.legacy();
       const v = legacy.message?.result?.protocolVersion;
@@ -141,6 +154,7 @@ export const CHECKS: Check[] = [
     title: 'Still serves 2025-era clients',
     weight: 0,
     async run(ctx) {
+      if (await ctx.blockedByAuth()) return NEEDS_TOKEN;
       const r = await ctx.legacy();
       const v = r.message?.result?.protocolVersion;
       return v
@@ -250,6 +264,7 @@ export const CHECKS: Check[] = [
     title: 'GET on the endpoint returns 405',
     weight: 1,
     async run(ctx) {
+      if (await ctx.blockedByAuth()) return NEEDS_TOKEN;
       const r = await ctx.probe.raw('GET', { headers: { accept: 'text/event-stream' } });
       return r.status === 405
         ? { status: 'pass', detail: 'GET → 405 (the GET stream was removed in 2026-07-28).' }
@@ -280,6 +295,7 @@ export const CHECKS: Check[] = [
     title: 'No Mcp-Session-Id sessions',
     weight: 2,
     async run(ctx) {
+      if (await ctx.blockedByAuth()) return NEEDS_TOKEN;
       const responses = [await ctx.toolsList(), await ctx.legacy()];
       const withSession = responses.filter((r) => r.headers.get('mcp-session-id'));
       return withSession.length
@@ -443,6 +459,7 @@ export const CHECKS: Check[] = [
     title: 'Errors do not leak stack traces',
     weight: 1,
     async run(ctx) {
+      if (await ctx.blockedByAuth()) return NEEDS_TOKEN;
       const r = await ctx.probe.rpc('tools/call', { name: '__forge_missing_tool__', arguments: { x: '\u0000' } });
       return /\bat [\w.<>]+ \(.*:\d+:\d+\)|Traceback \(most recent call last\)|node_modules\//.test(r.text)
         ? { status: 'fail', detail: 'An error response contains a stack trace or file paths.', fix: 'Return generic error messages; log details server-side.' }
@@ -457,6 +474,7 @@ export const CHECKS: Check[] = [
     title: 'Tools are easy for models to use correctly',
     weight: 3,
     async run(ctx) {
+      if (await ctx.blockedByAuth()) return NEEDS_TOKEN;
       const tools = await ctx.tools();
       if (!tools) return { status: 'skip', detail: 'Could not list tools.' };
       if (tools.length === 0) return { status: 'warn', detail: 'The server exposes no tools.' };

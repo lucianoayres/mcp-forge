@@ -10,6 +10,9 @@ export function formatText(card: Scorecard, { verbose = false } = {}): string {
     lines.push('', `❌ ${card.unreachable}`);
     return lines.join('\n');
   }
+  if (card.partial) {
+    lines.push('', '⚠️  Partial score: the server requires authentication, so protocol checks were skipped.', '   Re-run with --token <access token> for a full score.');
+  }
   for (const cat of card.categories) {
     lines.push('', `${cat.title.padEnd(22)} ${cat.score === null ? '  n/a' : `${String(cat.score).padStart(3)}/100`}`);
     for (const c of cat.checks) {
@@ -33,6 +36,7 @@ export function formatMarkdown(card: Scorecard): string {
     out.push(`❌ ${card.unreachable}`);
     return out.join('\n');
   }
+  if (card.partial) out.push('> ⚠️ Partial score: authentication required; re-run with `--token` for protocol checks.', '');
   out.push('| Category | Score |', '|---|---|');
   for (const cat of card.categories) out.push(`| ${cat.title} | ${cat.score ?? 'n/a'} |`);
   out.push('', '| | Check | Detail |', '|---|---|---|');

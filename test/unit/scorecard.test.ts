@@ -32,6 +32,18 @@ describe('scorecard on the reference server', () => {
   });
 });
 
+describe('scoring an OAuth server without a token', () => {
+  it('skips protocol checks instead of failing them, and marks the card partial', async () => {
+    const card = await runScorecard(REMOTE_URL, { fetch: authServer({ modernAs: true }) });
+    expect(card.partial).toBe(true);
+    expect(status(card, 'spec-current')).toBe('skip');
+    expect(status(card, 'conf-envelope-required')).toBe('skip');
+    expect(status(card, 'sec-rejects-bad-token')).toBe('pass');
+    expect(status(card, 'sec-protected-resource-metadata')).toBe('pass');
+    expect(formatText(card)).toMatch(/--token/);
+  });
+});
+
 describe('scorecard plumbing', () => {
   it('reports an unreachable server instead of throwing', async () => {
     const card = await runScorecard(LOCAL_URL, {

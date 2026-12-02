@@ -32,6 +32,8 @@ export interface Scorecard {
   categories: CategoryReport[];
   /** Number of failing checks `mcp-forge migrate` can fix for forge-generated servers. */
   migratable: number;
+  /** Protocol checks were skipped because the server needs a token we did not have. */
+  partial: boolean;
   /** The server could not be reached at all. */
   unreachable?: string;
 }
@@ -72,6 +74,7 @@ export async function runScorecard(url: string, opts: RunScorecardOptions = {}):
     score: overall(categories),
     categories,
     migratable: [...results.values()].filter((r) => r.migratable && r.status !== 'pass').length,
+    partial: await ctx.blockedByAuth(),
   };
 }
 
@@ -115,6 +118,7 @@ function emptyCard(url: string, unreachable: string): Scorecard {
     score: 0,
     categories: CATEGORIES.map((c) => ({ id: c.id, title: c.title, score: null, checks: [] })),
     migratable: 0,
+    partial: false,
     unreachable,
   };
 }
