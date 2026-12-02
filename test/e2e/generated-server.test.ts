@@ -9,6 +9,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
@@ -25,7 +26,14 @@ const dirs: string[] = [];
 const servers: Server[] = [];
 
 afterAll(async () => {
-  for (const c of children) c.kill('SIGTERM');
+  // Each server runs in its own process group: kill the group, so the tsx → node grandchild dies too.
+  for (const c of children) {
+    try {
+      if (c.pid) process.kill(-c.pid, 'SIGTERM');
+    } catch {
+      /* already gone */
+    }
+  }
   for (const s of servers) s.close();
   if (!process.env.KEEP_E2E) for (const d of dirs) await rm(d, { recursive: true, force: true });
 });
@@ -43,8 +51,22 @@ async function project(designYaml: string): Promise<string> {
   return dir;
 }
 
+/** A port the OS says is free right now. */
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createNetServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address() as { port: number };
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
 async function startNode(dir: string, port: number, env: Record<string, string> = {}): Promise<string> {
-  const child = spawn('npx', ['tsx', 'src/node.ts'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const busy = await fetch(`http://127.0.0.1:${port}/health`).then(() => true, () => false);
+  if (busy) throw new Error(`port ${port} is already in use; a server from an earlier run may still be alive`);
+  const child = spawn('npx', ['tsx', 'src/node.ts'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   children.push(child);
   let log = '';
   child.stderr.on('data', (d) => (log += d));
@@ -83,7 +105,7 @@ describe('public server on Cloudflare Workers', () => {
 
   beforeAll(async () => {
     dir = await project(PUBLIC_DESIGN);
-    url = await startNode(dir, 18787);
+    url = await startNode(dir, await freePort());
   });
 
   it('typechecks and passes its generated tests', async () => {
@@ -111,14 +133,18 @@ describe('public server on Cloudflare Workers', () => {
 });
 
 describe('OAuth server on Node, with real JWTs', () => {
-  const ASPORT = 18900;
-  const MCPPORT = 18788;
-  const issuer = `http://127.0.0.1:${ASPORT}`;
-  const endpoint = `http://127.0.0.1:${MCPPORT}/mcp`;
+  let ASPORT: number;
+  let MCPPORT: number;
+  let issuer: string;
+  let endpoint: string;
   let dir: string;
   let sign: (scopes: string[], aud?: string) => Promise<string>;
 
   beforeAll(async () => {
+    ASPORT = await freePort();
+    MCPPORT = await freePort();
+    issuer = `http://127.0.0.1:${ASPORT}`;
+    endpoint = `http://127.0.0.1:${MCPPORT}/mcp`;
     const { publicKey, privateKey } = await generateKeyPair('RS256');
     const jwk = { ...(await exportJWK(publicKey)), kid: 'e2e', alg: 'RS256', use: 'sig' };
     sign = (scopes, aud = endpoint) =>

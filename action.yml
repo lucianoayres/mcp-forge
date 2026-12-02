@@ -1,0 +1,38 @@
+name: MCP Forge score
+description: Grade an MCP server (spec currency, conformance, statelessness, security, tool usability) and fail below a minimum score.
+branding:
+  icon: check-circle
+  color: orange
+inputs:
+  url:
+    description: MCP endpoint URL, e.g. https://example.com/mcp
+    required: true
+  min-score:
+    description: Fail the step when the score is below this (0-100)
+    required: false
+    default: '80'
+  token:
+    description: Optional bearer token for OAuth-protected servers (pass a secret)
+    required: false
+    default: ''
+  public:
+    description: Set to "true" for intentionally public, unauthenticated servers
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - shell: bash
+      env:
+        URL: ${{ inputs.url }}
+        MIN: ${{ inputs.min-score }}
+        MCP_FORGE_TOKEN: ${{ inputs.token }}
+        PUBLIC_FLAG: ${{ inputs.public }}
+      run: |
+        set -o pipefail
+        args=(score "$URL" --min-score "$MIN")
+        [ "$PUBLIC_FLAG" = "true" ] && args+=(--public)
+        npx -y mcp-forge@0.1.0 "${args[@]}" --format markdown | tee -a "$GITHUB_STEP_SUMMARY"

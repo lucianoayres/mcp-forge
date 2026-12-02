@@ -1,0 +1,39 @@
+name: Spec watch
+
+# Nightly: has the MCP spec, its draft, or the SDK moved? If so, file an issue
+# labelled "spec-change". The improve workflow turns it into a reviewed PR.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci && npm run build
+      - id: watch
+        run: node scripts/spec-watch.mjs
+        env:
+          WATCH_DRAFT: 'true'
+      - name: File an issue (once per change set)
+        if: steps.watch.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KINDS: ${{ steps.watch.outputs.kinds }}
+        run: |
+          title="Upstream MCP change: ${KINDS}"
+          if gh issue list --label spec-change --state open --search "in:title \"${title}\"" --json number --jq '.[0].number' | grep -q .; then
+            echo "An open issue already tracks this."
+          else
+            gh issue create --title "${title}" --label spec-change --body-file spec-watch-issue.md
+          fi

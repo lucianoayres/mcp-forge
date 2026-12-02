@@ -1,36 +1,142 @@
 # mcp-forge
 
-> Design, build, test, secure, deploy and **keep up to date** production-grade MCP servers.
+**Design, build, test, secure, deploy, and keep up to date production-grade MCP servers.**
+It targets the current Model Context Protocol revision, **2026-07-28** (stateless core), and grades *any* MCP server with a scorecard.
 
-**Status: pre-alpha, in the design phase.** Nothing here is ready to use yet.
+[![CI](https://github.com/lucianoayres/mcp-forge/actions/workflows/ci.yml/badge.svg)](https://github.com/lucianoayres/mcp-forge/actions/workflows/ci.yml)
+![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)
 
-## What it is
+mcp-forge has two parts that work together:
 
-`mcp-forge` is an open-source toolkit and Claude Code plugin. It guides you through the whole life of a [Model Context Protocol](https://modelcontextprotocol.io) server, targeting the current spec revision (**2026-07-28**, stateless core):
+- **The `mcp-forge` CLI** does the deterministic work: design validation, code generation, the scorecard, migration scans and model evals. It works without Claude.
+- **A Claude Code plugin** adds a guided workflow: `/mcp-forge:new`, `/mcp-forge:score`, `/mcp-forge:migrate`, `/mcp-forge:ship`. It also carries current spec knowledge, so Claude stops writing 2025-era MCP code.
 
-| Stage | What you get | Gate |
-|---|---|---|
-| **Design** | Your tools rendered exactly as the model sees them, plus a "do you even need an MCP server?" check | You approve the design |
-| **Build** | A stateless server generated from tested reference templates | Typecheck and unit tests pass |
-| **Test** | Protocol conformance, security probes and model-in-the-loop evals | Scorecard thresholds met |
-| **Secure** | OAuth 2.1 / RFC 9728 / CIMD setup, signed `requestState`, a red-team review | No high-severity findings |
-| **Ship** | One-command deploy, Server Card, MCP Registry publishing | Smoke test passes against the live URL |
+> **Status: 0.1.0, early.** One language pack (TypeScript) and two deploy targets (Cloudflare Workers, Node/Docker). Contributions of packs and targets are welcome; see [docs/CONTRACTS.md](docs/CONTRACTS.md).
 
-### Planned pieces
+## Try it in 10 seconds: score any MCP server
 
-- **`forge.design.yaml`** is the single source of truth for a server. Code, tests, docs and the Server Card are generated from it.
-- **`npx mcp-forge score <url>`** grades *any* MCP server on spec currency, conformance, security, how usable its tools are for models, and statelessness. It works without Claude Code.
-- **Claude Code plugin** gives you the guided experience: `/mcp new`, `/mcp score`, `/mcp migrate`, `/mcp ship`.
-- **Pluggable stacks.** Language packs, deploy targets and auth providers implement small contracts and must pass a shared eval suite. v1 ships TypeScript, Cloudflare Workers and generic OAuth 2.1.
-- **Migrations.** Each server records the forge version and spec revision that built it. When the spec moves, forge opens migration PRs.
-- **Self-improving, but gated.** Spec changes, failed checks and captured lessons become agent-drafted PRs against forge itself. They merge only after the eval suite passes, including planted-vulnerability tests, and a human approves. Self-changes can never weaken a gate.
+```sh
+npx mcp-forge score https://your-server.example.com/mcp
+```
 
-## Install (once released)
+Example output for a 2025-era server:
+
+```
+https://your-server.example.com/mcp
+mcp-forge score: 64/100   (spec 2026-07-28)
+
+Spec currency          0/100
+  ❌ Supports the current revision (2026-07-28)
+     Only speaks the older revision 2025-06-18.
+Statelessness          50/100
+  ❌ No Mcp-Session-Id sessions
+     Server issues Mcp-Session-Id. Protocol sessions were removed in 2026-07-28.
+Security               80/100
+  ❌ Rejects foreign Origin headers
+     Origin https://evil.example → HTTP 200. Servers MUST validate Origin (DNS rebinding).
+...
+4 finding(s) are fixed by moving to 2026-07-28. See `mcp-forge migrate`.
+```
+
+The scorecard has 23 checks in five categories:
+
+| Category | What it checks |
+|---|---|
+| **Spec currency** | `server/discover` works, and the server supports the current revision |
+| **Conformance** | the `_meta` envelope, version errors, `Mcp-Method`/`Mcp-Name` routing headers, `resultType`/`ttlMs`/`cacheScope`, error codes, POST-only endpoint, deterministic `tools/list` |
+| **Statelessness** | no sessions, no handshake, the same answer for every client |
+| **Security** | HTTPS, Origin validation, auth present, RFC 9728 metadata, an authorization server with S256, CIMD and `iss`, rejection of invalid tokens, no stack-trace leaks |
+| **Tool usability** | names, descriptions, documented parameters, annotations, near-duplicates, tool count |
+
+For OAuth servers, pass `--token`. Without one you get the security checks and a *partial* score.
+
+## Build a server
+
+```sh
+npx mcp-forge init weather --name weather          # or: --from-openapi ./openapi.yaml
+cd weather
+# edit forge.design.yaml
+npx mcp-forge validate                             # tool-design review
+npx mcp-forge preview                              # the tools exactly as a model sees them
+npx mcp-forge eval                                 # does a real model pick the right tool? (Anthropic API key)
+npx mcp-forge generate                             # TypeScript server, MCP SDK v2
+npm install && npm test && npm run dev
+npx mcp-forge score http://127.0.0.1:8787/mcp      # a generated server scores 100
+npx mcp-forge deploy                               # gates: validate → tests → deploy → live smoke score
+```
+
+`forge.design.yaml` is the single source of truth: server, stack, auth, tools and evals ([reference](docs/DESIGN_FILE.md)).
+A generated server includes:
+
+- **The current spec:** stateless `createMcpHandler`, `server/discover`, routing-header validation, and 2025 clients still served through the SDK's stateless fallback.
+- **Security by default:** Origin validation, loopback binding for local runs, and optional OAuth 2.1. The OAuth option includes RFC 9728 metadata, JWT verification (signature, issuer, expiry, RFC 8707 audience) against any compliant authorization server, and **per-tool scopes** with 403 step-up challenges.
+- **Safe destructive tools:** set `confirm: true` and the server asks the user for confirmation through an MRTR elicitation before running.
+- **Tests:** generated protocol tests, plus test stubs for each tool so you implement test-first.
+- **Ownership rules:** files with the `GENERATED by mcp-forge` header are rewritten on `generate`. Everything else is yours and is never overwritten. Hand edits to generated files are detected, not clobbered.
+- **Provenance:** `.forge/lock.json` records the forge version and spec revision, so `mcp-forge migrate --apply` can move the server forward when the spec does.
+
+## Migrate an existing server
+
+```sh
+npx mcp-forge migrate ./my-server          # finds 2025-era patterns, TS/JS/Python, with file:line
+npx mcp-forge migrate ./my-server --check  # CI: exit 1 if anything needs migrating
+```
+
+It detects the v1 TypeScript SDK, sessions, `initialize` handling, server-initiated sampling, elicitation and roots (now MRTR), HTTP+SSE, protocol logging, `resources/subscribe`, SSE resumability, removed Tasks methods, old error codes and DCR. In Claude Code, `/mcp-forge:migrate` fixes them step by step, with tests.
+
+## Claude Code plugin
 
 ```
 /plugin marketplace add lucianoayres/mcp-forge
 /plugin install mcp-forge@mcp-forge
 ```
+
+| | |
+|---|---|
+| `/mcp-forge:new` | Idea or OpenAPI → design review → generate → test-first implementation → score |
+| `/mcp-forge:score <url>` | Scorecard plus a plain-language explanation and fixes |
+| `/mcp-forge:migrate` | Guided migration to 2026-07-28 |
+| `/mcp-forge:ship` | Gated deploy (only when you ask) |
+| `/mcp-forge:lesson` | Propose an improvement to mcp-forge (a GitHub issue, with your approval) |
+| skills `mcp-spec`, `tool-design` | Current spec rules and tool-design guidance, loaded automatically |
+| agents `mcp-architect`, `mcp-security-reviewer` | Tool-surface design; read-only red-team review |
+
+What the plugin runs, sends and fetches is listed in [plugin/README.md](plugin/README.md).
+
+## In CI: the GitHub Action
+
+```yaml
+- uses: lucianoayres/mcp-forge@v0.1.0
+  with:
+    url: https://staging.example.com/mcp
+    min-score: 90
+    token: ${{ secrets.MCP_TEST_TOKEN }}   # optional
+```
+
+The score lands in the job summary, and the step fails below `min-score`.
+
+## How mcp-forge keeps itself current
+
+mcp-forge improves itself, but only through gates. It never edits itself directly.
+
+1. **Watch.** A nightly workflow watches the MCP spec (new revisions, draft changelog) and the SDK. Changes become issues.
+2. **Capture.** Corrections spotted while using the plugin become `lesson` issues (`/mcp-forge:lesson`).
+3. **Draft.** An agent drafts a pull request for each issue: tests first, then the fix.
+4. **Gate.** The PR merges only if all of these pass: the unit tests, the **planted-defect gate** (deliberately broken servers the scorecard must keep catching), the end-to-end suite, plugin validation, and a human review. CODEOWNERS protects the gates, so a change can't quietly weaken them.
+
+Details: [docs/SELF_IMPROVEMENT.md](docs/SELF_IMPROVEMENT.md). Architecture: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Develop mcp-forge
+
+```sh
+npm install
+npm test            # unit tests + planted-defect gate (fast)
+npm run test:e2e    # generate → npm install → test → serve → score, OAuth with real JWTs, Workers bundle
+npm run build && npm link   # use your local `mcp-forge` everywhere (the plugin prefers it over npx)
+claude --plugin-dir ./plugin  # try the plugin from this checkout
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 

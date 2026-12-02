@@ -1,0 +1,7 @@
+{
+  "latestRevision": "2026-07-28",
+  "sdk": {
+    "@modelcontextprotocol/server": "2.4.0"
+  },
+  "draftChangelogSha256": "08622c144d20167139b9b00eddac41ef1d465393401df070dc3fff4a337655dc"
+}

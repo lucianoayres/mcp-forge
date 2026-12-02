@@ -1,0 +1,18 @@
+{
+  "name": "mcp-forge",
+  "description": "MCP Forge: design, build, test, secure, deploy and migrate MCP servers on the current spec.",
+  "owner": {
+    "name": "Luciano Ayres",
+    "url": "https://github.com/lucianoayres"
+  },
+  "plugins": [
+    {
+      "name": "mcp-forge",
+      "source": "./plugin",
+      "description": "Design, build, test, secure, deploy and migrate production-grade MCP servers on spec 2026-07-28, with a scorecard for any MCP server.",
+      "version": "0.1.0",
+      "category": "development",
+      "tags": ["mcp", "model-context-protocol", "security", "testing"]
+    }
+  ]
+}

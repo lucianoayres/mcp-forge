@@ -1,0 +1,9 @@
+# Gates of the self-improvement loop. Changes here need the maintainer's review,
+# so an agent-drafted PR can never quietly weaken them.
+/test/unit/planted.test.ts   @lucianoayres
+/test/fixtures/              @lucianoayres
+/test/e2e/                   @lucianoayres
+/src/score/checks.ts         @lucianoayres
+/.github/                    @lucianoayres
+/docs/SELF_IMPROVEMENT.md    @lucianoayres
+/plugin/hooks/               @lucianoayres

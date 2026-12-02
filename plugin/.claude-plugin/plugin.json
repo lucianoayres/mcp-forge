@@ -1,0 +1,23 @@
+{
+  "name": "mcp-forge",
+  "displayName": "MCP Forge",
+  "version": "0.1.0",
+  "description": "Design, build, test, secure, deploy and migrate production-grade MCP servers on the current spec (2026-07-28), with a scorecard that grades any MCP server.",
+  "author": {
+    "name": "Luciano Ayres",
+    "url": "https://github.com/lucianoayres"
+  },
+  "homepage": "https://github.com/lucianoayres/mcp-forge#readme",
+  "repository": "https://github.com/lucianoayres/mcp-forge",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "scorecard",
+    "security",
+    "oauth",
+    "cloudflare-workers"
+  ],
+  "icon": "./.claude-plugin/icon.png"
+}

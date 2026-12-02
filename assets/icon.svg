@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect x="0" y="0" width="1024" height="1024" rx="200" fill="#15171c"/>
+  <!-- sparks -->
+  <circle cx="380" cy="250" r="26" fill="#ffb547"/>
+  <circle cx="520" cy="190" r="34" fill="#ff8a3d"/>
+  <circle cx="660" cy="250" r="22" fill="#ffd27a"/>
+  <!-- anvil -->
+  <path d="M210 470 L770 470 C790 470 800 480 800 500 L800 520 C800 540 790 550 770 550 L700 550
+           C660 550 640 575 640 610 L640 650 L700 690 L700 760 L324 760 L324 690 L384 650 L384 610
+           C384 575 364 550 324 550 L260 550 C230 550 200 520 200 490 C200 478 204 470 210 470 Z"
+        fill="#e8e9ec"/>
+  <rect x="290" y="790" width="444" height="44" rx="22" fill="#ff8a3d"/>
+</svg>

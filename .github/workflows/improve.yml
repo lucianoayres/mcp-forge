@@ -1,0 +1,48 @@
+name: Improve (agent-drafted PR)
+
+# The self-improvement loop. A "spec-change" or "lesson" issue becomes a DRAFT
+# pull request written by Claude Code. Nothing merges without CI passing
+# (unit, planted-defect gate, e2e, plugin validation) AND a human review.
+# Gate files are protected by CODEOWNERS. Runs only if the maintainer has
+# added an ANTHROPIC_API_KEY secret.
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number to work on
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  draft-pr:
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.label.name == 'spec-change' ||
+       github.event.label.name == 'lesson') &&
+      (github.event_name == 'workflow_dispatch' || github.event.sender.login == github.repository_owner)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Work on issue #${{ github.event.issue.number || inputs.issue }} in this repository (mcp-forge).
+            Follow docs/SELF_IMPROVEMENT.md exactly. In short:
+            - Verify the claim against primary sources (the MCP spec site, SDK docs) before changing anything.
+            - Write or adjust tests first, then change code, templates, checks, the plugin spec digest or versions.
+            - Never weaken a gate: do not edit test/unit/planted.test.ts or test/fixtures/ to make a failure go away,
+              never lower thresholds, and never delete a check without replacing it with a stricter one.
+            - Run: npm run typecheck && npm test && npm run test:e2e
+            - Open a DRAFT pull request that links the issue and explains the evidence. Do not merge.
